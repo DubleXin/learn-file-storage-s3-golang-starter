@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -78,7 +80,9 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	imgFileName := videoIDString + imgExtension
+	imgStoreKey := make([]byte, 32)
+	rand.Read(imgStoreKey)
+	imgFileName := hex.EncodeToString(imgStoreKey) + imgExtension
 	imgPath := filepath.Join(cfg.assetsRoot, imgFileName)
 
 	assetFile, err := os.Create(imgPath)
