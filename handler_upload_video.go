@@ -1,16 +1,21 @@
 package main
 
 import (
+	"bytes"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
+	"math"
 	"mime"
 	"net/http"
 	"os"
+	"os/exec"
+
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -101,9 +106,17 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 		respondWithError(w, http.StatusInternalServerError, "Something went wrong", err)
 		return
 	}
+
+	ratio, err := getVideoAspectRatio(temp.Name())
+	if err != nil {
+		log.Printf("Failed to get file aspect ration. Err: %s", err.Error())
+		respondWithError(w, http.StatusInternalServerError, "Something went wrong", err)
+		return
+	}
+
 	videoStoreKeyBytes := make([]byte, 32)
 	rand.Read(videoStoreKeyBytes)
-	videoStoreKey := hex.EncodeToString(videoStoreKeyBytes) + ".mp4"
+	videoStoreKey := ratio + "/" + hex.EncodeToString(videoStoreKeyBytes) + ".mp4"
 	objectParams := s3.PutObjectInput{
 		Key:         &videoStoreKey,
 		Bucket:      &cfg.s3Bucket,
@@ -131,4 +144,67 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 	}
 
 	respondWithJSON(w, http.StatusOK, updatedVideo)
+}
+
+func getVideoAspectRatio(filePath string) (string, error) {
+	type parameters struct {
+		Streams []struct {
+			Width  int `json:"width,omitempty"`
+			Height int `json:"height,omitempty"`
+		} `json:"streams"`
+	}
+
+	cmd := exec.Command(
+		"ffprobe",
+		"-v", "error",
+		"-print_format", "json",
+		"-show_streams",
+		filePath,
+	)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+
+	err := cmd.Run()
+	if err != nil {
+		return "", err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(out.Bytes()))
+	params := parameters{}
+	err = decoder.Decode(&params)
+	if err != nil {
+		return "", fmt.Errorf("Couldn't decode parameters. Err: %s", err.Error())
+	}
+	if len(params.Streams) < 1 {
+		return "", fmt.Errorf("Failed to decode parameters, expected 1 or more streams")
+	}
+	if params.Streams[0].Height <= 0 {
+		return "", fmt.Errorf("Failed to decode parameters, invalid height value on streams[0], expected value > 0, but got: %d", params.Streams[0].Height)
+	}
+	if params.Streams[0].Width <= 0 {
+		return "", fmt.Errorf("Failed to decode parameters, invalid width value on streams[0], expected value > 0, but got: %d", params.Streams[0].Width)
+	}
+
+	const (
+		aspectTolerance = 0.1
+		landscapeRatio  = 16.0 / 9.0
+		portraitRatio   = 9.0 / 16.0
+	)
+
+	width := params.Streams[0].Width
+	height := params.Streams[0].Height
+	if width <= 0 || height <= 0 {
+		return "other", nil
+	}
+
+	ratio := float64(width) / float64(height)
+	// log.Printf("Width: %d, Height: %d, Ratio: %.4f", width, height, ratio)
+
+	if math.Abs(ratio-landscapeRatio) <= aspectTolerance {
+		return "landscape", nil
+	}
+	if math.Abs(ratio-portraitRatio) <= aspectTolerance {
+		return "portrait", nil
+	}
+	return "other", nil
+
 }
