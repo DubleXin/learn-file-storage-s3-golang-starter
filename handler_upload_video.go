@@ -114,6 +114,21 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	processedFilePath, err := processVideoForFastStart(temp.Name())
+	if err != nil {
+		log.Printf("Failed to process file for fast start optimization. Err: %s", err.Error())
+		respondWithError(w, http.StatusInternalServerError, "Something went wrong", err)
+		return
+	}
+
+	processedFile, err := os.Open(processedFilePath)
+	if err != nil {
+		log.Printf("Failed to open processed file for fast start optimization. Err: %s", err.Error())
+		respondWithError(w, http.StatusInternalServerError, "Something went wrong", err)
+		return
+	}
+	defer processedFile.Close()
+
 	videoStoreKeyBytes := make([]byte, 32)
 	rand.Read(videoStoreKeyBytes)
 	videoStoreKey := ratio + "/" + hex.EncodeToString(videoStoreKeyBytes) + ".mp4"
@@ -121,7 +136,7 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 		Key:         &videoStoreKey,
 		Bucket:      &cfg.s3Bucket,
 		ContentType: &mediatype,
-		Body:        temp,
+		Body:        processedFile,
 	}
 
 	_, err = cfg.s3Client.PutObject(r.Context(), &objectParams)
@@ -197,7 +212,6 @@ func getVideoAspectRatio(filePath string) (string, error) {
 	}
 
 	ratio := float64(width) / float64(height)
-	// log.Printf("Width: %d, Height: %d, Ratio: %.4f", width, height, ratio)
 
 	if math.Abs(ratio-landscapeRatio) <= aspectTolerance {
 		return "landscape", nil
@@ -207,4 +221,21 @@ func getVideoAspectRatio(filePath string) (string, error) {
 	}
 	return "other", nil
 
+}
+
+func processVideoForFastStart(filePath string) (string, error) {
+	new_path := filePath + ".processing"
+	cmd := exec.Command(
+		"ffmpeg",
+		"-i", filePath,
+		"-c", "copy",
+		"-movflags", "faststart",
+		"-f", "mp4",
+		new_path,
+	)
+	err := cmd.Run()
+	if err != nil {
+		return "", err
+	}
+	return new_path, nil
 }
