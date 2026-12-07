@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"mime"
 	"net/http"
 	"os"
@@ -103,6 +104,12 @@ func (cfg *apiConfig) handlerUploadThumbnail(w http.ResponseWriter, r *http.Requ
 	updatedVideo.ThumbnailURL = &url
 
 	err = cfg.db.UpdateVideo(updatedVideo)
+	if err != nil {
+		log.Printf(`Failed to put video resource.  Err: %s`, err.Error())
+		respondWithError(w, http.StatusInternalServerError, "Something went wrong", err)
+		return
+	}
+
 	respondWithJSON(w, http.StatusOK, updatedVideo)
 }
 
