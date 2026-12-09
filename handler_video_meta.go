@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"log"
 	"net/http"
 
 	"github.com/bootdotdev/learn-file-storage-s3-golang-starter/internal/auth"
@@ -112,19 +111,7 @@ func (cfg *apiConfig) handlerVideoGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if video.VideoURL == nil {
-		respondWithJSON(w, http.StatusOK, video)
-		return
-	}
-
-	preSignedVideo, err := cfg.dbVideoToSignedVideo(video)
-	if err != nil {
-		log.Printf(`Failed to get presigned video url for resource.  Err: %s`, err.Error())
-		respondWithError(w, http.StatusInternalServerError, "Something went wrong", err)
-		return
-	}
-
-	respondWithJSON(w, http.StatusOK, preSignedVideo)
+	respondWithJSON(w, http.StatusOK, video)
 }
 
 func (cfg *apiConfig) handlerVideosRetrieve(w http.ResponseWriter, r *http.Request) {
@@ -145,21 +132,5 @@ func (cfg *apiConfig) handlerVideosRetrieve(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if len(videos) <= 0 {
-		respondWithJSON(w, http.StatusOK, videos)
-		return
-	}
-
-	presignedVideos := make([]database.Video, len(videos))
-
-	for i, video := range videos {
-		presignedVideos[i], err = cfg.dbVideoToSignedVideo(video)
-		if err != nil {
-			log.Printf(`Failed to get presigned video url for resource.  Err: %s`, err.Error())
-			respondWithError(w, http.StatusInternalServerError, "Something went wrong", err)
-			return
-		}
-	}
-
-	respondWithJSON(w, http.StatusOK, presignedVideos)
+	respondWithJSON(w, http.StatusOK, videos)
 }

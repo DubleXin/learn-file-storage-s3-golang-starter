@@ -148,8 +148,8 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 	updatedVideo := storedVideo
 	updatedVideo.UpdatedAt = time.Now()
 
-	url_key_pair := fmt.Sprintf(`%s,%s`, cfg.s3Bucket, videoStoreKey)
-	updatedVideo.VideoURL = &url_key_pair
+	url := fmt.Sprintf(`https://%s/%s`, cfg.s3CfDistribution, videoStoreKey)
+	updatedVideo.VideoURL = &url
 
 	err = cfg.db.UpdateVideo(updatedVideo)
 	if err != nil {
@@ -158,14 +158,7 @@ func (cfg *apiConfig) handlerUploadVideo(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	preSignedVideo, err := cfg.dbVideoToSignedVideo(updatedVideo)
-	if err != nil {
-		log.Printf(`Failed to get presigned video url for updated resource.  Err: %s`, err.Error())
-		respondWithError(w, http.StatusInternalServerError, "Something went wrong", err)
-		return
-	}
-
-	respondWithJSON(w, http.StatusOK, preSignedVideo)
+	respondWithJSON(w, http.StatusOK, updatedVideo)
 }
 
 func getVideoAspectRatio(filePath string) (string, error) {
